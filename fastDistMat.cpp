@@ -1,102 +1,102 @@
-// fastDistMat.cpp
-#include <iostream>
 #include "fastDistMat.h"
+#include <iostream>
 
 FastDistMat::FastDistMat(const std::vector<Eigen::VectorXd>& cylinders) : svd_cylinders(cylinders) {
-    for (const auto& cylinder : svd_cylinders) {
-        orientations.push_back(cylinder.segment<3>(4));
+    orientations = std::vector<Eigen::Vector3d>(cylinders.size());
+    for (int i = 0; i < cylinders.size(); ++i) {
+        Eigen::Vector3d point1s = cylinders[i].segment<3>(0);
+        Eigen::Vector3d point1e = cylinders[i].segment<3>(3);
+        orientations[i] = (point1e - point1s).normalized();
     }
 }
 
-bool FastDistMat::fixBound(double &x)
-{
-    if (x > 1)
-    {
-        x = 1;
-        return true;
+double FastDistMat::fixbound(double x) {
+    if (x < 0.0) {
+        return 0.0;
+    } else if (x > 1.0) {
+        return 1.0;
+    } else {
+        return x;
     }
-    else if (x < 0)
-    {
-        x = 0;
-        return true;
-    }
-    return false;
 }
 
+void FastDistMat::lumelsky_dist_vec(const Eigen::Vector3d& point1s, const Eigen::Vector3d& point1e,
+                                    const Eigen::Vector3d& point2s, const Eigen::Vector3d& point2e,
+                                    double* t, double* u, Eigen::Vector3d* d1, Eigen::Vector3d* d2, Eigen::Vector3d* d12) {
+    *d1 = point1e - point1s;
+    *d2 = point2e - point2s;
+    *d12 = point2s - point1s;
 
-void FastDistMat::lumelsky_dist_vec(int &i, int &j, double &dist, double &alignment)
-{
-    Eigen::Vector3d x1s = svd_cylinders[i].head(3);
-    Eigen::Vector3d x1e = svd_cylinders[i].segment(3, 3);
-    Eigen::Vector3d x2s = svd_cylinders[j].head(3);
-    Eigen::Vector3d x2e = svd_cylinders[j].segment(3, 3);
-
-    Eigen::Vector3d e1 = x1e - x1s;
-    Eigen::Vector3d e2 = x2e - x2s;
-    Eigen::Vector3d e12 = x2s - x1s;
-
-    double D1 = e1.dot(e1);
-    double D2 = e2.dot(e2);
-    double S1 = e1.dot(e12);
-    double S2 = e2.dot(e12);
-    double R = e1.dot(e2);
+    double D1 = d1->dot(*d1);
+    double D2 = d2->dot(*d2);
+    double S1 = d1->dot(*d12);
+    double S2 = d2->dot(*d12);
+    double R = d1->dot(*d2);
 
     double den = D1 * D2 - R * R;
 
-    double t = 0.0;
-    double u = 0.0;
-    double uf = -1.0;
-    
-    if (den == 0) {
-        t = 0;
-        u = -S2/D2;
-        uf = u;
-        fixBound(uf);
-
-        if (uf!=u) {
-            t = (uf*R + S1)/D1;
-            fixBound(t);
-            u = uf;
+    if (D1 == 0 || D2 == 0) {
+        if (D1 != 0) {
+            *u = 0;
+            *t = fixbound(S1 / D1);
+        } else if (D2 != 0) {
+            *t = 0;
+            *u = fixbound(-S2 / D2);
+        } else {
+            *t = *u = 0;
+        }
+    } else if (den == 0) {
+        *t = 0;
+        *u = (-S2 / D2);
+        double uf = fixbound(*u);
+        if (uf != *u) {
+            *t = fixbound((uf * R + S1) / D1);
+            *u = uf;
         }
     } else {
-        t = (S1*D2 - S2*R)/den;
-        fixBound(t);
-        u = (t*R - S2)/D2;
-        uf = u;
-        fixBound(uf);
-
-        if (uf!=u) {
-            t = (uf*R + S1)/D1;
-            fixBound(t);
-            u = uf;
-        }        
+        *t = fixbound((S1 * D2 - S2 * R) / den);
+        *u = ((*t * R - S2) / D2);
+        double uf = fixbound(*u);
+        if (uf != *u) {
+            *t = fixbound((uf * R + S1) / D1);
+            *u = uf;
+        }
     }
-
-    dist = (e1 * t - e2 * u - e12).norm();
-    alignment = abs(e1.dot(e2));
-
-
 }
 
 void FastDistMat::calculate_alignment_adjacency(double threshold,
-                                                std::vector<std::pair<int, int> >& ij,
-                                                std::vector<std::pair<double, double> >& scores) {
+                                                std::vector<std::pair<int, int>>& ij,
+                                                std::vector<std::pair<double, double>>& scores) {
     int N = svd_cylinders.size();
 
     for (int i = 0; i < N; ++i) {
+        Eigen::Vector3d point1s = svd_cylinders[i].segment<3>(0);
+        Eigen::Vector3d point1e = svd_cylinders[i].segment<3>(3);
         Eigen::Vector3d orientation1 = orientations[i];
+
         for (int j = i + 1; j < N; ++j) {
+            Eigen::Vector3d point2s = svd_cylinders[j].segment<3>(0);
+            Eigen::Vector3d point2e = svd_cylinders[j].segment<3>(3);
             Eigen::Vector3d orientation2 = orientations[j];
-            double dist = 0;
-            double alignment = 0;
-            lumelsky_dist_vec(i,j,dist,alignment);
             
-            if (alignment < threshold) {
+            double t, u;
+            Eigen::Vector3d d1, d2, d12;
+            lumelsky_dist_vec(point1s, point1e, point2s, point2e, &t, &u, &d1, &d2, &d12);
+
+            Eigen::Vector3d vec = d1 * t - d2 * u - d12;
+            double dist = vec.norm();
+            vec /= dist;
+            double score = (vec.cross(orientation1).norm() + vec.cross(orientation2).norm()) / 2;
+            
+            if (score < threshold) {
                 ij.push_back(std::make_pair(i, j));
-                scores.push_back(std::make_pair(alignment, dist));
+                scores.push_back(std::make_pair(score, dist));
+                ij_.push_back(std::make_pair(i, j));
+                scores_.push_back(std::make_pair(score, dist));
             }
         }
-        if (i % 1000 == 0) {
+
+        if (i % 10 == 0) {
             std::cout << "Processed " << i << " out of " << N << " cylinders" << std::endl;
         }
     }
