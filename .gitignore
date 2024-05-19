@@ -1,0 +1,7 @@
+.DS_Store
+build/*
+*.txt
+adjij
+adjij_cmd
+fastDistMat
+*.sh
