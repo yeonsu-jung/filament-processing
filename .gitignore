@@ -6,3 +6,4 @@ adjij_cmd
 fastDistMat
 *.sh
 *.json
+*.so
