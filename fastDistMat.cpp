@@ -64,9 +64,7 @@ void FastDistMat::lumelsky_dist_vec(const Eigen::Vector3d& point1s, const Eigen:
     }
 }
 
-void FastDistMat::calculate_alignment_adjacency(double threshold,
-                                                std::vector<std::pair<int, int>>& ij,
-                                                std::vector<std::pair<double, double>>& scores) {
+void FastDistMat::calculate_alignment_adjacency(double threshold) {
     int N = svd_cylinders.size();
 
     for (int i = 0; i < N; ++i) {
@@ -89,14 +87,14 @@ void FastDistMat::calculate_alignment_adjacency(double threshold,
             double score = (vec.cross(orientation1).norm() + vec.cross(orientation2).norm()) / 2;
             
             if (score < threshold) {
-                ij.push_back(std::make_pair(i, j));
-                scores.push_back(std::make_pair(score, dist));
+                // ij.push_back(std::make_pair(i, j));
+                // scores.push_back(std::make_pair(score, dist));
                 ij_.push_back(std::make_pair(i, j));
                 scores_.push_back(std::make_pair(score, dist));
             }
         }
 
-        if (i % 10 == 0) {
+        if (i % 1000 == 0) {
             std::cout << "Processed " << i << " out of " << N << " cylinders" << std::endl;
         }
     }

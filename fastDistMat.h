@@ -7,9 +7,7 @@
 class FastDistMat {
 public:
     FastDistMat(const std::vector<Eigen::VectorXd>& cylinders);
-    void calculate_alignment_adjacency(double threshold,
-                                       std::vector<std::pair<int, int>>& ij,
-                                       std::vector<std::pair<double, double>>& scores);
+    void calculate_alignment_adjacency(double threshold);
 
     const std::vector<std::pair<int, int>>& get_ij() const { return ij_; }
     const std::vector<std::pair<double, double>>& get_scores() const { return scores_; }
@@ -19,6 +17,7 @@ private:
     std::vector<Eigen::Vector3d> orientations;
     std::vector<std::pair<int, int>> ij_;
     std::vector<std::pair<double, double>> scores_;
+    
 
     void lumelsky_dist_vec(const Eigen::Vector3d& point1s, const Eigen::Vector3d& point1e,
                            const Eigen::Vector3d& point2s, const Eigen::Vector3d& point2e,
