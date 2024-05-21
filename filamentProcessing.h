@@ -1,0 +1,59 @@
+#ifndef FILAMENTPROCESSING_H
+#define FILAMENTPROCESSING_H
+
+#include <vector>
+#include <Eigen/Dense>
+
+class FilamentProcessing {
+public:
+    FilamentProcessing(const std::vector<Eigen::MatrixXd>& filaments, double distance_threshold, double align_limit);
+
+    
+    const std::vector<std::pair<int, int>>& get_ij() const { return ij_; }
+    const std::vector<std::pair<double, double>>& get_scores() const { return scores_; }
+    const std::vector<Eigen::Vector<double,7>>& get_svd_cylinders() const { return svd_cylinders; }
+    const std::vector<std::pair<int, int>>& get_svd_ij() const { return svd_ij_; }
+    const std::vector<std::pair<double, double>>& get_svd_scores() const { return svd_scores_; }
+
+    void calculate_filament_distance_matrix(double dist_threshold, double align_threshold);
+    Eigen::MatrixXd circlefit_rod(const Eigen::MatrixXd& rr, double linearity_threshold, double radius_curvature_threshold);
+private:
+    int num_filaments;
+    double distance_threshold;
+    double align_limit;
+
+    std::vector<Eigen::Vector<double,7>> svd_cylinders;
+    std::vector<Eigen::MatrixXd> filaments;
+    // Eigen::MatrixXd orientations;
+    // Eigen::VectorXd projection;
+    // Eigen::VectorXd distances;
+
+    void prep_svd_cylinders();
+    void detect_svd_cylinder_collisions(double contact_limit, double align_limit);
+    std::vector<std::vector<int> > svd_cylinder_contact_points;
+    bool fixBound(double &x);
+    void broadLumelskyMinDist(int &i, int &j, double &dist, double &align_score);
+    void lumelskyMindDist(int &i, int &j, int &k, int &l, double &dist, double& align_score);
+
+    std::vector<std::pair<int, int>> ij_;
+    std::vector<std::pair<double, double>> scores_;
+
+    std::vector<std::pair<int, int>> svd_ij_;
+    std::vector<std::pair<double, double>> svd_scores_;
+
+    
+    Eigen::Vector3d CircleFitByTaubin(const Eigen::MatrixXd& XY, const Eigen::Vector2d& centroid);
+
+    // std::vector<Eigen::VectorXd> svd_cylinders;
+    // std::vector<Eigen::Vector3d> orientations;
+    // std::vector<std::pair<int, int>> ij_;
+    // std::vector<std::pair<double, double>> scores_;
+    
+
+    // void lumelsky_dist_vec(const Eigen::Vector3d& point1s, const Eigen::Vector3d& point1e,
+    //                        const Eigen::Vector3d& point2s, const Eigen::Vector3d& point2e,
+    //                        double* t, double* u, Eigen::Vector3d* d1, Eigen::Vector3d* d2, Eigen::Vector3d* d12);
+    // double fixbound(double x);
+};
+
+#endif // FILAMENTPROCESSING_H

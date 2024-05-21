@@ -1,0 +1,448 @@
+#include "filamentProcessing.h"
+#include <iostream>
+#include <Eigen/Dense>
+#include <numeric> // Add this line for std::iota
+
+// FilamentProcessing(const std::vector<Eigen::MatrixXd>& filaments);
+FilamentProcessing::FilamentProcessing(const std::vector<Eigen::MatrixXd>& filaments,
+                                        double distance_threshold, double align_limit)
+                                        : filaments(filaments),
+                                        distance_threshold(distance_threshold),
+                                        align_limit(align_limit)
+{
+    std::cout << "FilamentProcessing constructor" << std::endl;
+    num_filaments = filaments.size();
+    svd_cylinders.reserve(num_filaments);
+
+    ij_.reserve(num_filaments);
+    scores_.reserve(num_filaments);
+    svd_ij_.reserve(num_filaments);
+    svd_scores_.reserve(num_filaments);
+
+    prep_svd_cylinders();
+    detect_svd_cylinder_collisions(distance_threshold,align_limit);
+}
+
+void FilamentProcessing::prep_svd_cylinders()
+{
+    std::cout << "prepSvdCylinders" << std::endl;
+
+    Eigen::Vector3d start_point, end_point, centroid;
+    Eigen::Matrix<double,3,3> orientation;
+    Eigen::Vector3d principal_orientation;
+
+    Eigen::JacobiSVD<Eigen::MatrixXd> svd(filaments[0], Eigen::ComputeThinU | Eigen::ComputeThinV);
+
+    double radius;
+    svd_cylinders.clear();
+    svd_cylinders.shrink_to_fit();
+
+    int index = 0;
+    for (int i = 0; i < num_filaments; i++)
+    {
+        Eigen::MatrixXd filament = filaments[i];
+        centroid = filament.colwise().mean();
+        filament = filament.rowwise() - centroid.transpose();
+        
+        svd.compute(filament, Eigen::ComputeThinU | Eigen::ComputeThinV);
+        orientation = svd.matrixV();
+        principal_orientation = orientation.col(0);
+
+        // which one to use; projection of svals.
+        // Eigen::Vector3d svals = svd.singularValues();
+        // e1 = center + min_s*(v[0,:])*scale_factor 
+        // e2 = center + max_s*(v[0,:])*scale_factor 
+        // r1 = s[1]*max_s/s[0]*2*scale_factor
+
+        Eigen::MatrixXd projection = filament * principal_orientation;
+
+        double min_proj = projection.minCoeff();
+        double max_proj = projection.maxCoeff();
+
+        start_point = centroid + min_proj * principal_orientation;
+        end_point = centroid + max_proj * principal_orientation;
+
+        Eigen::VectorXd distances = (filament - projection * principal_orientation.transpose()).rowwise().norm();
+        radius = distances.maxCoeff();
+
+        // r1 = s[1]*max_s/s[0]*2*scale_factor
+
+        // svd_cylinders.row(index) << start_point.transpose(), end_point.transpose(), radius;
+
+        svd_cylinders.emplace_back(start_point(0), start_point(1), start_point(2), end_point(0), end_point(1), end_point(2), radius);
+        index++;
+    }
+}
+
+void FilamentProcessing::detect_svd_cylinder_collisions(double contact_limit, double align_limit) {
+    int num_filaments = svd_cylinders.size();
+    svd_cylinder_contact_points.clear();    
+
+    for (int i=0; i<num_filaments; ++i) {
+        std::vector<int> contact_points;
+
+
+        for (int j=i+1; j<num_filaments; ++j) {
+
+            double dist = 0;
+            double align = 0;
+            broadLumelskyMinDist(i,j,dist,align);
+            if ((dist < ( svd_cylinders[i](6) + svd_cylinders[j](6))*2 + contact_limit)
+                    && (align < align_limit))
+            {
+                svd_cylinder_contact_points.push_back(contact_points);
+
+                svd_ij_.push_back(std::make_pair(i, j));
+                svd_scores_.push_back(std::make_pair(dist, align));
+
+                // contact_points.push_back(j);
+                // contact_pairs.push_back(make_pair(i, j)); // why is it slow?
+
+
+            }
+        }
+
+        if (i % 1000 == 0) {
+            std::cout << "Processing filament " << i << " of " << num_filaments << std::endl;
+        }
+    }
+}
+
+
+void FilamentProcessing::broadLumelskyMinDist(int &i, int &j, double &dist, double &align_score)
+{
+    Eigen::Vector3d x1s = svd_cylinders[i].head(3);
+    Eigen::Vector3d x1e = svd_cylinders[i].segment(3, 3);
+    Eigen::Vector3d x2s = svd_cylinders[j].head(3);
+    Eigen::Vector3d x2e = svd_cylinders[j].segment(3, 3);
+
+    Eigen::Vector3d e1 = x1e - x1s;
+    Eigen::Vector3d e2 = x2e - x2s;
+    Eigen::Vector3d e12 = x2s - x1s;
+
+    double D1 = e1.dot(e1);
+    double D2 = e2.dot(e2);
+    double S1 = e1.dot(e12);
+    double S2 = e2.dot(e12);
+    double R = e1.dot(e2);
+
+    double den = D1 * D2 - pow(R, 2);
+
+    double t = 0.0;
+    double u = 0.0;
+    double uf = -1.0;
+    
+    if (den == 0) {
+        t = 0;
+        u = -S2/D2;
+        uf = u;
+        fixBound(uf);
+
+        if (uf!=u) {
+            t = (uf*R + S1)/D1;
+            fixBound(t);
+            u = uf;
+        }
+    } else {
+        t = (S1*D2 - S2*R)/den;
+        fixBound(t);
+        u = (t*R - S2)/D2;
+        uf = u;
+        fixBound(uf);
+
+        if (uf!=u) {
+            t = (uf*R + S1)/D1;
+            fixBound(t);
+            u = uf;
+        }        
+    }
+
+    // dist = (e1 * t - e2 * u - e12).norm();
+
+    Eigen::Vector3d vec = e1 * t - e2 * u - e12;
+    Eigen::Vector3d popt1 = x1s + t * e1;
+    Eigen::Vector3d popt2 = x2s + u * e2;
+
+    double t_opp = 1- t;
+    fixBound(t_opp);
+    double u_opp = 1 - u;
+    fixBound(u_opp);
+
+    Eigen::Vector3d popt1_opp = x1s + t_opp * e1;
+    Eigen::Vector3d popt2_opp = x2s + u_opp * e2;
+
+    Eigen::Vector3d axis1 = popt1_opp - popt1;
+    axis1 /= axis1.norm();
+    Eigen::Vector3d axis2 = popt2_opp - popt2;
+    axis2 /= axis2.norm();
+
+    dist = vec.norm();
+    vec /= dist;
+    align_score = (vec.cross(axis1).norm() + vec.cross(axis2).norm()) / 2;
+    
+}
+
+void FilamentProcessing::lumelskyMindDist(int &i, int &j, int &k, int &l, double &dist, double& align_score)
+{
+    Eigen::Vector3d x1s = filaments[i].row(k).head(3);
+    Eigen::Vector3d x1e = filaments[i].row(k+1).head(3);
+    Eigen::Vector3d x2s = filaments[j].row(l).head(3);
+    Eigen::Vector3d x2e = filaments[j].row(l+1).head(3);
+
+    Eigen::Vector3d e1 = x1e - x1s;
+    Eigen::Vector3d e2 = x2e - x2s;
+    Eigen::Vector3d e12 = x2s - x1s;
+
+    double D1 = e1.dot(e1);
+    double D2 = e2.dot(e2);
+    double S1 = e1.dot(e12);
+    double S2 = e2.dot(e12);
+    double R = e1.dot(e2);
+
+    double den = D1 * D2 - pow(R, 2);
+
+    double t = 0.0;
+    double u = 0.0;
+    double uf = -1.0;
+    
+    if (den == 0) {
+        t = 0;
+        u = -S2/D2;
+        uf = u;
+        fixBound(uf);
+
+        if (uf!=u) {
+            t = (uf*R + S1)/D1;
+            fixBound(t);
+            u = uf;
+        }
+    } else {
+        t = (S1*D2 - S2*R)/den;
+        fixBound(t);
+        u = (t*R - S2)/D2;
+        uf = u;
+        fixBound(uf);
+
+        if (uf!=u) {
+            t = (uf*R + S1)/D1;
+            fixBound(t);
+            u = uf;
+        }        
+    }
+
+    // dist = (e1 * t - e2 * u - e12).norm();
+
+    Eigen::Vector3d vec = e1 * t - e2 * u - e12;
+    Eigen::Vector3d popt1 = x1s + t * e1;
+    Eigen::Vector3d popt2 = x2s + u * e2;
+
+    double t_opp = 1- t;
+    fixBound(t_opp);
+    double u_opp = 1 - u;
+    fixBound(u_opp);
+
+    Eigen::Vector3d popt1_opp = x1s + t_opp * e1;
+    Eigen::Vector3d popt2_opp = x2s + u_opp * e2;
+
+    Eigen::Vector3d axis1 = popt1_opp - popt1;
+    axis1 /= axis1.norm();
+    Eigen::Vector3d axis2 = popt2_opp - popt2;
+    axis2 /= axis2.norm();
+
+    dist = vec.norm();
+    vec /= dist;
+    align_score = (vec.cross(axis1).norm() + vec.cross(axis2).norm()) / 2;
+
+}
+
+bool FilamentProcessing::fixBound(double &x)
+{
+    if (x > 1)
+    {
+        x = 1;
+        return true;
+    }
+    else if (x < 0)
+    {
+        x = 0;
+        return true;
+    }
+    return false;
+}
+
+void FilamentProcessing::calculate_filament_distance_matrix(double dist_threshold,double align_threshold)
+{   
+
+    double curr_dist;
+
+    int i_min, j_min;    
+    double dist = 1e10;
+    double align_score = 1e10;
+    double min_dist = 1e10;
+    double aling_score_to_store = 1e10;
+
+    for (auto& ij: svd_ij_)
+    {
+        int i = ij.first;
+        int j = ij.second;
+        int num_edges_i = filaments[i].rows()-1;
+        int num_edges_j = filaments[j].rows()-1;
+
+        for (int k = 0; k < num_edges_i; k++)
+        {
+            for (int l = 0; l < num_edges_j; l++)
+            {
+                lumelskyMindDist(i, j, k, l, dist, align_score);
+                if (dist < min_dist)
+                {
+                    if (dist < dist_threshold && align_score < align_threshold)
+                    {
+                        min_dist = dist;
+                        aling_score_to_store = align_score;
+                        i_min = i;
+                        j_min = j;
+                    }
+                    
+                }
+            }
+        }
+
+        if (min_dist < dist_threshold && aling_score_to_store < align_threshold)
+        {
+            ij_.push_back(std::make_pair(i_min, j_min));
+            scores_.push_back(std::make_pair(min_dist, aling_score_to_store));
+            min_dist = 1e10;
+            aling_score_to_store = 1e10;
+        }
+    }
+
+}
+
+Eigen::Vector3d CircleFitByTaubin(const Eigen::MatrixXd& XY, const Eigen::Vector2d& centroid) {
+    int n = XY.rows();
+    double Mxx = 0, Myy = 0, Mxy = 0, Mxz = 0, Myz = 0, Mzz = 0;
+
+    for (int i = 0; i < n; ++i) {
+        double Xi = XY(i, 0) - centroid(0);
+        double Yi = XY(i, 1) - centroid(1);
+        double Zi = Xi * Xi + Yi * Yi;
+        Mxy += Xi * Yi;
+        Mxx += Xi * Xi;
+        Myy += Yi * Yi;
+        Mxz += Xi * Zi;
+        Myz += Yi * Zi;
+        Mzz += Zi * Zi;
+    }
+
+    Mxx /= n;
+    Myy /= n;
+    Mxy /= n;
+    Mxz /= n;
+    Myz /= n;
+    Mzz /= n;
+
+    double Mz = Mxx + Myy;
+    double Cov_xy = Mxx * Myy - Mxy * Mxy;
+    double A3 = 4 * Mz;
+    double A2 = -3 * Mz * Mz - Mzz;
+    double A1 = Mzz * Mz + 4 * Cov_xy * Mz - Mxz * Mxz - Myz * Myz - Mz * Mz * Mz;
+    double A0 = Mxz * Mxz * Myy + Myz * Myz * Mxx - Mzz * Cov_xy - 2 * Mxz * Myz * Mxy + Mz * Mz * Cov_xy;
+    double A22 = A2 + A2;
+    double A33 = A3 + A3 + A3;
+
+    double xnew = 0;
+    double ynew = 1e+20;
+    const double epsilon = 1e-12;
+    const int IterMax = 20;
+
+    for (int iter = 0; iter < IterMax; ++iter) {
+        double yold = ynew;
+        ynew = A0 + xnew * (A1 + xnew * (A2 + xnew * A3));
+        if (std::abs(ynew) > std::abs(yold)) {
+            xnew = 0;
+            break;
+        }
+        double Dy = A1 + xnew * (A22 + xnew * A33);
+        double xold = xnew;
+        xnew = xold - ynew / Dy;
+        if (xnew < 1e-15) {
+            break;
+        }
+        if (std::abs((xnew - xold) / xnew) < epsilon) {
+            break;
+        }
+    }
+
+    double DET = xnew * xnew - xnew * Mz + Cov_xy;
+    if (DET == 0) {
+        return Eigen::Vector3d::Constant(NAN);
+    }
+
+    Eigen::Vector2d Center = Eigen::Vector2d(
+        (Mxz * (Myy - xnew) - Myz * Mxy) / DET / 2,
+        (Myz * (Mxx - xnew) - Mxz * Mxy) / DET / 2
+    );
+    double radius = std::sqrt(Center(0) * Center(0) + Center(1) * Center(1) + Mz + 2 * xnew);
+
+    return Eigen::Vector3d(Center(0) + centroid(0), Center(1) + centroid(1), radius);
+}
+
+Eigen::MatrixXd circlefit_rod(const Eigen::MatrixXd& rr, double linearity_threshold, double radius_curvature_threshold) {
+    int n = rr.rows();
+    if (n <= 2) {
+        return rr;
+    }
+
+    Eigen::Vector3d centroid = rr.colwise().mean();
+    Eigen::MatrixXd rr_centered = rr.rowwise() - centroid.transpose();
+
+    Eigen::JacobiSVD<Eigen::MatrixXd> svd(rr_centered, Eigen::ComputeThinU | Eigen::ComputeThinV);
+    Eigen::Vector3d v1 = svd.matrixV().col(0);
+    Eigen::Vector3d v2 = svd.matrixV().col(1);
+    Eigen::Vector3d v3 = svd.matrixV().col(2);
+
+    Eigen::Vector3d orientation = v1 * ((rr_centered.row(n - 1) - rr_centered.row(0)).dot(v1) > 0 ? 1 : -1);
+    Eigen::VectorXd slist = rr_centered * orientation;
+    std::vector<int> sorted_indices(n);
+    std::iota(sorted_indices.begin(), sorted_indices.end(), 0);
+    std::sort(sorted_indices.begin(), sorted_indices.end(), [&slist](int a, int b) { return slist[a] < slist[b]; });
+
+    Eigen::MatrixXd rr_sorted(n, 3);
+    for (int i = 0; i < n; ++i) {
+        rr_sorted.row(i) = rr_centered.row(sorted_indices[i]);
+    }
+
+    Eigen::MatrixXd svd_line = slist * orientation.transpose();
+    Eigen::MatrixXd line_fit_error = rr_sorted - svd_line;
+
+    Eigen::MatrixXd rr_projected(n, 2);
+    rr_projected.col(0) = rr_sorted * v1;
+    rr_projected.col(1) = rr_sorted * v2;
+    Eigen::Vector2d local_cen = rr_projected.colwise().mean();
+    Eigen::Vector3d circle_params = CircleFitByTaubin(rr_projected, local_cen);
+    double xm = circle_params(0);
+    double ym = circle_params(1);
+    double r0 = circle_params(2);
+
+    if (std::isnan(r0)) {
+        double s1 = slist.minCoeff();
+        double s2 = slist.maxCoeff();
+        Eigen::MatrixXd best_estimation = centroid.transpose() + slist * orientation.transpose();
+        return best_estimation;
+    }
+
+    Eigen::VectorXd x_projected = (rr_sorted * v1).array() - xm;
+    Eigen::VectorXd y_projected = (rr_sorted * v2).array() - ym;
+
+    Eigen::VectorXd phi_list(y_projected.size());
+
+    for (int i = 0; i < phi_list.size(); ++i) {
+        phi_list[i] = std::atan2(y_projected[i], x_projected[i]);
+    }
+
+    Eigen::VectorXd xpt = xm + r0 * phi_list.array().cos();
+    Eigen::VectorXd ypt = ym + r0 * phi_list.array().sin();
+
+    Eigen::MatrixXd best_estimation = centroid.transpose() + xpt * v1.transpose() + ypt * v2.transpose();
+    return best_estimation;
+}
