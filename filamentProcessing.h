@@ -41,7 +41,6 @@ private:
     std::vector<std::pair<int, int>> svd_ij_;
     std::vector<std::pair<double, double>> svd_scores_;
 
-    
     Eigen::Vector3d CircleFitByTaubin(const Eigen::MatrixXd& XY, const Eigen::Vector2d& centroid);
 
     // std::vector<Eigen::VectorXd> svd_cylinders;

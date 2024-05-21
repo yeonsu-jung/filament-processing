@@ -318,7 +318,7 @@ void FilamentProcessing::calculate_filament_distance_matrix(double dist_threshol
 
 }
 
-Eigen::Vector3d CircleFitByTaubin(const Eigen::MatrixXd& XY, const Eigen::Vector2d& centroid) {
+Eigen::Vector3d FilamentProcessing::CircleFitByTaubin(const Eigen::MatrixXd& XY, const Eigen::Vector2d& centroid) {
     int n = XY.rows();
     double Mxx = 0, Myy = 0, Mxy = 0, Mxz = 0, Myz = 0, Mzz = 0;
 
@@ -387,7 +387,7 @@ Eigen::Vector3d CircleFitByTaubin(const Eigen::MatrixXd& XY, const Eigen::Vector
     return Eigen::Vector3d(Center(0) + centroid(0), Center(1) + centroid(1), radius);
 }
 
-Eigen::MatrixXd circlefit_rod(const Eigen::MatrixXd& rr, double linearity_threshold, double radius_curvature_threshold) {
+Eigen::MatrixXd FilamentProcessing::circlefit_rod(const Eigen::MatrixXd& rr, double linearity_threshold, double radius_curvature_threshold) {
     int n = rr.rows();
     if (n <= 2) {
         return rr;
@@ -433,6 +433,12 @@ Eigen::MatrixXd circlefit_rod(const Eigen::MatrixXd& rr, double linearity_thresh
 
     Eigen::VectorXd x_projected = (rr_sorted * v1).array() - xm;
     Eigen::VectorXd y_projected = (rr_sorted * v2).array() - ym;
+    // for (int i = 0; i < n; ++i) {
+    //     // double d = std::sqrt(x_projected[i] * x_projected[i] + y_projected[i] * y_projected[i]);
+    //     x_projected[i] = rr_sorted.row(i).dot(v1) - xm;
+    //     y_projected[i] = rr_sorted.row(i).dot(v2) - ym;        
+    // }
+
 
     Eigen::VectorXd phi_list(y_projected.size());
 
@@ -443,6 +449,16 @@ Eigen::MatrixXd circlefit_rod(const Eigen::MatrixXd& rr, double linearity_thresh
     Eigen::VectorXd xpt = xm + r0 * phi_list.array().cos();
     Eigen::VectorXd ypt = ym + r0 * phi_list.array().sin();
 
-    Eigen::MatrixXd best_estimation = centroid.transpose() + xpt * v1.transpose() + ypt * v2.transpose();
+
+    Eigen::MatrixXd best_estimation(n, 3);
+    for (int i = 0; i < n; ++i) {
+        best_estimation.row(i) = centroid + xpt[i] * v1 + ypt[i] * v2;
+    }
+
+    // vetorization possible? beter? worth?
+    // Eigen::MatrixXd best_estimation = centroid.transpose() + xpt * v1.transpose() + ypt * v2.transpose();
+
+    // for debugging
+
     return best_estimation;
 }
