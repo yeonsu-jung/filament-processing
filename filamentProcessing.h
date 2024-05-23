@@ -6,21 +6,27 @@
 
 class FilamentProcessing {
 public:
-    FilamentProcessing(const std::vector<Eigen::MatrixXd>& filaments, double distance_threshold, double align_limit);
+    FilamentProcessing(const std::vector<Eigen::MatrixXd>& filaments, double distance_threshold, double align_limit, double shrinkage);
 
     
     const std::vector<std::pair<int, int>>& get_ij() const { return ij_; }
-    const std::vector<std::pair<double, double>>& get_scores() const { return scores_; }
+    const std::vector<Eigen::Vector3d>& get_scores() const { return scores_; }
+
+
     const std::vector<Eigen::Vector<double,7>>& get_svd_cylinders() const { return svd_cylinders; }
     const std::vector<std::pair<int, int>>& get_svd_ij() const { return svd_ij_; }
-    const std::vector<std::pair<double, double>>& get_svd_scores() const { return svd_scores_; }
+    const std::vector<Eigen::Vector3d>& get_svd_scores() const { return svd_scores_; }    
+    const std::vector<double>& get_fitting_scores() const { return fitting_scores_; }
 
     void calculate_filament_distance_matrix(double dist_threshold, double align_threshold);
+    void calculate_filament_fitting_matrix();
+
     Eigen::MatrixXd circlefit_rod(const Eigen::MatrixXd& rr, double linearity_threshold, double radius_curvature_threshold);
 private:
     int num_filaments;
     double distance_threshold;
     double align_limit;
+    double shrinkage;
 
     std::vector<Eigen::Vector<double,7>> svd_cylinders;
     std::vector<Eigen::MatrixXd> filaments;
@@ -36,10 +42,12 @@ private:
     void lumelskyMindDist(int &i, int &j, int &k, int &l, double &dist, double& align_score);
 
     std::vector<std::pair<int, int>> ij_;
-    std::vector<std::pair<double, double>> scores_;
+    std::vector<Eigen::Vector3d> scores_;
 
     std::vector<std::pair<int, int>> svd_ij_;
-    std::vector<std::pair<double, double>> svd_scores_;
+    std::vector<Eigen::Vector3d> svd_scores_;
+    std::vector<double> fitting_scores_;
+
 
     Eigen::Vector3d CircleFitByTaubin(const Eigen::MatrixXd& XY, const Eigen::Vector2d& centroid);
 
