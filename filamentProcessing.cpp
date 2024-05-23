@@ -5,12 +5,13 @@
 
 // FilamentProcessing(const std::vector<Eigen::MatrixXd>& filaments);
 FilamentProcessing::FilamentProcessing(const std::vector<Eigen::MatrixXd>& filaments,
-                                        double distance_threshold, double align_limit)
+                                        double distance_threshold, double align_limit, double shrinkage)
                                         : filaments(filaments),
                                         distance_threshold(distance_threshold),
-                                        align_limit(align_limit)
+                                        align_limit(align_limit),
+                                        shrinkage(shrinkage)
 {
-    std::cout << "FilamentProcessing constructor" << std::endl;
+    // std::cout << "FilamentProcessing constructor" << std::endl;
     num_filaments = filaments.size();
     svd_cylinders.reserve(num_filaments);
 
@@ -25,7 +26,7 @@ FilamentProcessing::FilamentProcessing(const std::vector<Eigen::MatrixXd>& filam
 
 void FilamentProcessing::prep_svd_cylinders()
 {
-    std::cout << "prepSvdCylinders" << std::endl;
+    // std::cout << "prepSvdCylinders" << std::endl;
 
     Eigen::Vector3d start_point, end_point, centroid;
     Eigen::Matrix<double,3,3> orientation;
@@ -59,8 +60,8 @@ void FilamentProcessing::prep_svd_cylinders()
         double min_proj = projection.minCoeff();
         double max_proj = projection.maxCoeff();
 
-        start_point = centroid + min_proj * principal_orientation;
-        end_point = centroid + max_proj * principal_orientation;
+        start_point = centroid + shrinkage * min_proj * principal_orientation;
+        end_point = centroid + shrinkage * max_proj * principal_orientation;
 
         Eigen::VectorXd distances = (filament - projection * principal_orientation.transpose()).rowwise().norm();
         radius = distances.maxCoeff();
@@ -78,14 +79,17 @@ void FilamentProcessing::detect_svd_cylinder_collisions(double contact_limit, do
     int num_filaments = svd_cylinders.size();
     svd_cylinder_contact_points.clear();    
 
+    double dist = 0;
+    double align = 0;
+    double fitting_score = 0;
+
     for (int i=0; i<num_filaments; ++i) {
         std::vector<int> contact_points;
 
 
         for (int j=i+1; j<num_filaments; ++j) {
 
-            double dist = 0;
-            double align = 0;
+            
             broadLumelskyMinDist(i,j,dist,align);
             if ((dist < ( svd_cylinders[i](6) + svd_cylinders[j](6))*2 + contact_limit)
                     && (align < align_limit))
@@ -93,19 +97,29 @@ void FilamentProcessing::detect_svd_cylinder_collisions(double contact_limit, do
                 svd_cylinder_contact_points.push_back(contact_points);
 
                 svd_ij_.push_back(std::make_pair(i, j));
-                svd_scores_.push_back(std::make_pair(dist, align));
+                
+
+                Eigen::MatrixXd filament_i = filaments[i];
+                Eigen::MatrixXd filament_j = filaments[j];
+                Eigen::MatrixXd joined = Eigen::MatrixXd::Zero(filament_i.rows() + filament_j.rows(), filament_i.cols());
+                joined << filament_i, filament_j;
+                Eigen::MatrixXd fitted = circlefit_rod(joined, 0.00001, 100000); // TO DO: 
+                fitting_score = (joined-fitted).rowwise().norm().mean();
 
                 // contact_points.push_back(j);
                 // contact_pairs.push_back(make_pair(i, j)); // why is it slow?
 
+                Eigen::Vector3d scrs(dist, align, fitting_score);
+                svd_scores_.push_back(scrs);
 
             }
         }
 
-        if (i % 1000 == 0) {
-            std::cout << "Processing filament " << i << " of " << num_filaments << std::endl;
-        }
+        // if (i % 1000 == 0) {
+        //     std::cout << "Processing filament " << i << " of " << num_filaments << std::endl;
+        // }
     }
+
 }
 
 
@@ -280,6 +294,7 @@ void FilamentProcessing::calculate_filament_distance_matrix(double dist_threshol
     double align_score = 1e10;
     double min_dist = 1e10;
     double aling_score_to_store = 1e10;
+    double fitting_score = 1e10;
 
     for (auto& ij: svd_ij_)
     {
@@ -301,6 +316,15 @@ void FilamentProcessing::calculate_filament_distance_matrix(double dist_threshol
                         aling_score_to_store = align_score;
                         i_min = i;
                         j_min = j;
+                        // TO DO: encapsualte below, this is ugly...
+                        Eigen::MatrixXd filament_i = filaments[i];
+                        Eigen::MatrixXd filament_j = filaments[j];
+                        Eigen::MatrixXd joined = Eigen::MatrixXd::Zero(filament_i.rows() + filament_j.rows(), filament_i.cols());
+                        joined << filament_i, filament_j;
+                        Eigen::MatrixXd fitted = circlefit_rod(joined, 0.00001, 100000); // TO DO: 
+                        fitting_score = (joined-fitted).rowwise().norm().mean();
+
+                        
                     }
                     
                 }
@@ -309,11 +333,14 @@ void FilamentProcessing::calculate_filament_distance_matrix(double dist_threshol
 
         if (min_dist < dist_threshold && aling_score_to_store < align_threshold)
         {
+            Eigen::Vector3d scrs(min_dist, aling_score_to_store, fitting_score);
             ij_.push_back(std::make_pair(i_min, j_min));
-            scores_.push_back(std::make_pair(min_dist, aling_score_to_store));
-            min_dist = 1e10;
-            aling_score_to_store = 1e10;
+            scores_.push_back(scrs);            
         }
+
+        min_dist = 1e10;
+        aling_score_to_store = 1e10;
+        fitting_score = 1e10;
     }
 
 }
@@ -425,21 +452,12 @@ Eigen::MatrixXd FilamentProcessing::circlefit_rod(const Eigen::MatrixXd& rr, dou
     double r0 = circle_params(2);
 
     if (std::isnan(r0)) {
-        double s1 = slist.minCoeff();
-        double s2 = slist.maxCoeff();
         Eigen::MatrixXd best_estimation = centroid.transpose() + slist * orientation.transpose();
         return best_estimation;
     }
 
     Eigen::VectorXd x_projected = (rr_sorted * v1).array() - xm;
-    Eigen::VectorXd y_projected = (rr_sorted * v2).array() - ym;
-    // for (int i = 0; i < n; ++i) {
-    //     // double d = std::sqrt(x_projected[i] * x_projected[i] + y_projected[i] * y_projected[i]);
-    //     x_projected[i] = rr_sorted.row(i).dot(v1) - xm;
-    //     y_projected[i] = rr_sorted.row(i).dot(v2) - ym;        
-    // }
-
-
+    Eigen::VectorXd y_projected = (rr_sorted * v2).array() - ym;    
     Eigen::VectorXd phi_list(y_projected.size());
 
     for (int i = 0; i < phi_list.size(); ++i) {
@@ -458,7 +476,29 @@ Eigen::MatrixXd FilamentProcessing::circlefit_rod(const Eigen::MatrixXd& rr, dou
     // vetorization possible? beter? worth?
     // Eigen::MatrixXd best_estimation = centroid.transpose() + xpt * v1.transpose() + ypt * v2.transpose();
 
-    // for debugging
-
     return best_estimation;
+}
+
+void FilamentProcessing::calculate_filament_fitting_matrix()
+{
+    std::cout << "calculate_filament_fitting_matrix" << std::endl;
+
+    for (auto& ij: svd_ij_)
+    {
+        int i = ij.first;
+        int j = ij.second;
+
+        Eigen::MatrixXd filament_i = filaments[i];
+        Eigen::MatrixXd filament_j = filaments[j];
+
+        Eigen::MatrixXd joined = Eigen::MatrixXd::Zero(filament_i.rows() + filament_j.rows(), filament_i.cols());
+        joined << filament_i, filament_j;
+
+        Eigen::MatrixXd fitted = circlefit_rod(joined, 0.00001, 100000); // TO DO: 
+        double error = (joined-fitted).rowwise().norm().mean();
+
+        fitting_scores_.push_back(error);
+    }
+
+
 }
