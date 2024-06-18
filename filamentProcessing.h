@@ -22,6 +22,18 @@ public:
     void calculate_filament_fitting_matrix();
 
     Eigen::MatrixXd circlefit_rod(const Eigen::MatrixXd& rr, double linearity_threshold, double radius_curvature_threshold);
+
+    void calculate_end_to_end_properties(int n);
+    const std::vector<Eigen::Vector3d>& get_end_points() const { return end_points; }
+    const std::vector<Eigen::Vector3d>& get_end_tangents() const { return end_tangents; }
+
+    void calculate_end_to_end_scores(double dist_threshold);
+    const std::vector<std::pair<int, int>>& get_end_ab() const { return end_ab_; }
+    const std::vector<std::pair<double, double>>& get_end_scores() const { return end_scores_; }
+
+    // const std::vector<std::pair<int, int>>& get_end_ab() const { return end_ab_; }
+    // const std::vector<std::pair<double, double>>& get_end_scores() const { return end_scores_; }
+
 private:
     int num_filaments;
     double distance_threshold;
@@ -50,6 +62,21 @@ private:
 
 
     Eigen::Vector3d CircleFitByTaubin(const Eigen::MatrixXd& XY, const Eigen::Vector2d& centroid);
+
+    // end 2 end properties
+    // end points; trivial
+    // distance function for end points; parallelize
+    // orientation; not so much trivial
+    // distance function for orientation; parallelize
+
+    std::vector<Eigen::Vector3d> end_points;
+    std::vector<Eigen::Vector3d> end_tangents;
+
+    std::vector<std::pair<int, int>> end_ab_;
+    std::vector<std::pair<double, double>> end_scores_;
+
+
+
 
     // std::vector<Eigen::VectorXd> svd_cylinders;
     // std::vector<Eigen::Vector3d> orientations;
