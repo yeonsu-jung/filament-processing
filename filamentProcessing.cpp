@@ -3,6 +3,7 @@
 #include <Eigen/Dense>
 #include <numeric> // Add this line for std::iota
 
+
 // FilamentProcessing(const std::vector<Eigen::MatrixXd>& filaments);
 FilamentProcessing::FilamentProcessing(const std::vector<Eigen::MatrixXd>& filaments,
                                         double distance_threshold, double align_limit, double shrinkage)
@@ -20,8 +21,19 @@ FilamentProcessing::FilamentProcessing(const std::vector<Eigen::MatrixXd>& filam
     svd_ij_.reserve(num_filaments);
     svd_scores_.reserve(num_filaments);
 
+    end_ab_.reserve(num_filaments*2);
+    end_scores_.reserve(num_filaments*2);
+
+    // prep_svd_cylinders();
+    // detect_svd_cylinder_collisions(distance_threshold,align_limit);
+
+}
+
+void FilamentProcessing::calculate_svd_scores(double distance_threshold, double align_limit)
+{
     prep_svd_cylinders();
-    detect_svd_cylinder_collisions(distance_threshold,align_limit);
+    detect_svd_cylinder_collisions(distance_threshold, align_limit);
+
 
 }
 
@@ -508,33 +520,49 @@ void FilamentProcessing::calculate_end_to_end_properties(int n)
 {
     end_points.clear();
     end_tangents.clear();
+    corrected_end_points.clear();
 
     for (int i = 0; i < num_filaments; ++i)
     {
         Eigen::MatrixXd filament = filaments[i];
 
         Eigen::Vector3d start_point = filament.row(0);
-        Eigen::Vector3d end_point = filament.row(filament.rows()-1);
+        Eigen::Vector3d end_point = filament.row(filament.rows()-1);        
 
         end_points.push_back(start_point);
         end_points.push_back(end_point);
 
+        int n_local = n;
         if (filament.rows() < n) {
-            // Handle the case where the filament does not have enough points
-            Eigen::Vector3d start_tangent = end_point - start_point;
-            start_tangent /= start_tangent.norm();            
+            n_local = filament.rows();
+        }
+
+        // if (filament.rows() < n) {
+        //     // Handle the case where the filament does not have enough points
+        //     Eigen::Vector3d start_tangent = end_point - start_point;
+        //     start_tangent /= start_tangent.norm();            
             
-            end_tangents.push_back(start_tangent);
-            end_tangents.push_back(start_tangent);
-            continue;
-        }        
+        //     end_tangents.push_back(start_tangent);
+        //     end_tangents.push_back(start_tangent);
+
+        //     Eigen::Vector3d corrected_start_point = start_point;
+        //     Eigen::Vector3d corrected_end_point = end_point;
+        //     continue;
+        // }        
 
         // perform svd for first and last n points to get tangents
-        Eigen::MatrixXd filament_start = filament.topRows(n);
-        filament_start = filament_start.rowwise() - filament_start.colwise().mean();
-        Eigen::MatrixXd filament_end = filament.bottomRows(n);
-        filament_end = filament_end.rowwise() - filament_end.colwise().mean();
+        Eigen::MatrixXd filament_start = filament.topRows(n_local);
+        Eigen::Vector3d centroid_start = filament_start.colwise().mean();
 
+        filament_start = filament_start.rowwise() - centroid_start.transpose();
+
+
+
+        Eigen::MatrixXd filament_end = filament.bottomRows(n_local);
+        Eigen::Vector3d centroid_end = filament_end.colwise().mean();
+
+        filament_end = filament_end.rowwise() - centroid_end.transpose();
+                
 
         Eigen::JacobiSVD<Eigen::MatrixXd> svd_start(filament_start, Eigen::ComputeThinU | Eigen::ComputeThinV);
         Eigen::JacobiSVD<Eigen::MatrixXd> svd_end(filament_end, Eigen::ComputeThinU | Eigen::ComputeThinV);
@@ -543,12 +571,75 @@ void FilamentProcessing::calculate_end_to_end_properties(int n)
 
         end_tangents.push_back(tangent_start);
         end_tangents.push_back(tangent_end);
+
+
+        // corrected_end_points by projecting each end point to the svd line
+
+        // Corrected end points by projecting each end point to the SVD line
+        Eigen::Vector3d corrected_start_point = centroid_start + tangent_start * (tangent_start.dot(start_point - centroid_start));
+        Eigen::Vector3d corrected_end_point = centroid_end + tangent_end * (tangent_end.dot(end_point - centroid_end));
+
+        corrected_end_points.push_back(corrected_start_point);
+        corrected_end_points.push_back(corrected_end_point);
+
     }
 }
 
 void FilamentProcessing::calculate_end_to_end_scores(double dist_threshold)
 {
     int num_end_points = end_points.size();
+
+//     tbb::concurrent_vector<std::pair<int, int>> concurrent_end_ab;
+//     tbb::concurrent_vector<std::pair<double, double>> concurrent_end_scores;
+
+//     tbb::parallel_for(tbb::blocked_range2d<int>(0, num_end_points, 0, num_end_points),
+//         [&](const tbb::blocked_range2d<int>& r)
+//         {
+//             for (int i = r.rows().begin(); i != r.rows().end(); ++i)
+//             {
+//                 for (int j = r.cols().begin(); j != r.cols().end(); ++j)
+//                 {
+//                     if (j <= i)
+//                     {
+                        
+//                     }                    
+//                     else if (i % 2 == 0 && j == i + 1) // if i and j are from the same filament, skip
+//                     {
+//                         concurrent_end_ab.push_back(std::make_pair(i, j));
+//                         concurrent_end_scores.push_back(std::make_pair(-1.0, -1.0));                        
+//                     }
+//                     else
+//                     {
+//                         Eigen::Vector3d end_point_i = end_points[i];
+//                         Eigen::Vector3d end_point_j = end_points[j];
+//                         double dist = (end_point_i - end_point_j).norm();
+
+//                         if (dist < dist_threshold) {
+//                             Eigen::Vector3d center_i = corrected_end_points[i];
+//                             Eigen::Vector3d center_j = corrected_end_points[j];
+
+//                             Eigen::Vector3d tangent_i = end_tangents[i];
+//                             Eigen::Vector3d tangent_j = end_tangents[j];
+
+//                             Eigen::Vector3d center_to_center = center_i - center_j;
+//                             center_to_center /= center_to_center.norm();
+
+//                             double align = (center_to_center.cross(tangent_i).norm() + center_to_center.cross(tangent_j).norm()) / 2;
+
+//                             concurrent_end_ab.push_back(std::make_pair(i, j));
+//                             concurrent_end_scores.push_back(std::make_pair(dist, align));
+//                         }
+//                     }
+                    
+                    
+//                 }
+//             }
+//         }
+//     );
+
+//     end_ab_.assign(concurrent_end_ab.begin(), concurrent_end_ab.end());
+//     end_scores_.assign(concurrent_end_scores.begin(), concurrent_end_scores.end());
+
 
     for (int i = 0; i < num_end_points; i++)
     {
@@ -581,4 +672,9 @@ void FilamentProcessing::calculate_end_to_end_scores(double dist_threshold)
             }
         }
     }
+}
+
+void FilamentProcessing::update_filaments(const std::vector<Eigen::MatrixXd>& filaments)
+{
+    this->filaments = filaments;
 }
