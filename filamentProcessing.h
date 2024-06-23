@@ -33,7 +33,7 @@ public:
     const std::vector<Eigen::Vector3d>& get_end_tangents() const { return end_tangents; }
     const std::vector<Eigen::Vector3d>& get_corrected_end_points() const { return corrected_end_points; }
 
-    void calculate_end_to_end_scores(double dist_threshold);
+    void calculate_end_to_end_scores(double dist_threshold, double same_sideness_threshold);
     const std::vector<std::pair<int, int>>& get_end_ab() const { return end_ab_; }
     const std::vector<std::pair<double, double>>& get_end_scores() const { return end_scores_; }
 
