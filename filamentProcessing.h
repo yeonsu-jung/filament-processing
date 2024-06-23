@@ -4,9 +4,14 @@
 #include <vector>
 #include <Eigen/Dense>
 
+#include <tbb/tbb.h>
+
 class FilamentProcessing {
 public:
     FilamentProcessing(const std::vector<Eigen::MatrixXd>& filaments, double distance_threshold, double align_limit, double shrinkage);
+    void update_filaments(const std::vector<Eigen::MatrixXd>& filaments);
+
+    void calculate_svd_scores(double contact_limit, double align_limit);
 
     
     const std::vector<std::pair<int, int>>& get_ij() const { return ij_; }
@@ -26,6 +31,7 @@ public:
     void calculate_end_to_end_properties(int n);
     const std::vector<Eigen::Vector3d>& get_end_points() const { return end_points; }
     const std::vector<Eigen::Vector3d>& get_end_tangents() const { return end_tangents; }
+    const std::vector<Eigen::Vector3d>& get_corrected_end_points() const { return corrected_end_points; }
 
     void calculate_end_to_end_scores(double dist_threshold);
     const std::vector<std::pair<int, int>>& get_end_ab() const { return end_ab_; }
@@ -70,6 +76,7 @@ private:
     // distance function for orientation; parallelize
 
     std::vector<Eigen::Vector3d> end_points;
+    std::vector<Eigen::Vector3d> corrected_end_points;
     std::vector<Eigen::Vector3d> end_tangents;
 
     std::vector<std::pair<int, int>> end_ab_;
