@@ -22,6 +22,8 @@ PYBIND11_MODULE(filamentprocessing, m) {
     // std::cout << "Filament Processing module initialized" << std::endl;
     py::class_<FilamentProcessing>(m, "FilamentProcessing")    
         .def(py::init<const std::vector<Eigen::MatrixXd>&, double, double, double>())
+        .def("update_filaments", &FilamentProcessing::update_filaments)
+        .def("calculate_svd_scores", &FilamentProcessing::calculate_svd_scores)
         .def("get_svd_cylinders", &FilamentProcessing::get_svd_cylinders)
         .def("calculate_filament_distance_matrix", &FilamentProcessing::calculate_filament_distance_matrix)
         .def("get_ij", &FilamentProcessing::get_ij)
@@ -30,5 +32,12 @@ PYBIND11_MODULE(filamentprocessing, m) {
         .def("get_svd_scores", &FilamentProcessing::get_svd_scores)
         .def("circlefit_rod", &FilamentProcessing::circlefit_rod)
         .def("calculate_filament_fitting_matrix", &FilamentProcessing::calculate_filament_fitting_matrix)
-        .def("get_fitting_scores", &FilamentProcessing::get_fitting_scores);
+        .def("get_fitting_scores", &FilamentProcessing::get_fitting_scores)
+        .def("calculate_end_to_end_properties", &FilamentProcessing::calculate_end_to_end_properties)
+        .def("get_end_points", &FilamentProcessing::get_end_points)
+        .def("get_end_tangents", &FilamentProcessing::get_end_tangents)
+        .def("get_corrected_end_points", &FilamentProcessing::get_corrected_end_points)
+        .def("calculate_end_to_end_scores", &FilamentProcessing::calculate_end_to_end_scores)
+        .def("get_end_ab", &FilamentProcessing::get_end_ab)
+        .def("get_end_scores", &FilamentProcessing::get_end_scores);
 }
