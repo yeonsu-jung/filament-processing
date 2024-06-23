@@ -28,7 +28,7 @@ public:
 
     Eigen::MatrixXd circlefit_rod(const Eigen::MatrixXd& rr, double linearity_threshold, double radius_curvature_threshold);
 
-    void calculate_end_to_end_properties(int n);
+    void calculate_end_to_end_properties(int n, double shrinkage);
     const std::vector<Eigen::Vector3d>& get_end_points() const { return end_points; }
     const std::vector<Eigen::Vector3d>& get_end_tangents() const { return end_tangents; }
     const std::vector<Eigen::Vector3d>& get_corrected_end_points() const { return corrected_end_points; }

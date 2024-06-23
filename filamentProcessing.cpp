@@ -516,7 +516,7 @@ void FilamentProcessing::calculate_filament_fitting_matrix()
 
 }
 
-void FilamentProcessing::calculate_end_to_end_properties(int n)
+void FilamentProcessing::calculate_end_to_end_properties(int n, double shrinkage)
 {
     end_points.clear();
     end_tangents.clear();
@@ -563,8 +563,8 @@ void FilamentProcessing::calculate_end_to_end_properties(int n)
         // corrected_end_points by projecting each end point to the svd line
 
         // Corrected end points by projecting each end point to the SVD line
-        Eigen::Vector3d corrected_start_point = centroid_start + tangent_start * (tangent_start.dot(start_point - centroid_start));
-        Eigen::Vector3d corrected_end_point = centroid_end + tangent_end * (tangent_end.dot(end_point - centroid_end));
+        Eigen::Vector3d corrected_start_point = centroid_start + tangent_start * (tangent_start.dot(start_point - centroid_start))*shrinkage;
+        Eigen::Vector3d corrected_end_point = centroid_end + tangent_end * (tangent_end.dot(end_point - centroid_end))*shrinkage;
 
         corrected_end_points.push_back(corrected_start_point);
         corrected_end_points.push_back(corrected_end_point);
@@ -575,64 +575,138 @@ void FilamentProcessing::calculate_end_to_end_properties(int n)
 void FilamentProcessing::calculate_end_to_end_scores(double dist_threshold, double same_sideness_threshold)
 {
     int num_end_points = end_points.size();
-    for (int i = 0; i < num_end_points; i++)
-    {
-        for (int j = i+1; j < num_end_points; j++)
+    std::mutex mutex; // Mutex for protecting shared data structures
+
+    tbb::parallel_for(tbb::blocked_range<int>(0, num_end_points), [&](const tbb::blocked_range<int>& range) {
+        std::vector<std::pair<int, int>> local_end_ab;
+        std::vector<std::pair<double, double>> local_end_scores;
+
+        for (int i = range.begin(); i < range.end(); ++i)
         {
-            // zeroth test
-            // if i and j are from the same filament, skip
-            if (i % 2 == 0 && j == i + 1)
+            for (int j = i + 1; j < num_end_points; ++j)
             {
-                end_ab_.push_back(std::make_pair(i, j));
-                end_scores_.push_back(std::make_pair(-1.0, -1.0));
-                continue;
+                // zeroth test
+                // if i and j are from the same filament, skip
+                if (i % 2 == 0 && j == i + 1)
+                {
+                    local_end_ab.push_back(std::make_pair(i, j));
+                    local_end_scores.push_back(std::make_pair(-1.0, -1.0));
+                    continue;
+                }
+
+                Eigen::Vector3d end_point_i = end_points[i];
+                Eigen::Vector3d end_point_j = end_points[j];
+                Eigen::Vector3d dist_vec = end_point_j - end_point_i;
+                dist_vec /= dist_vec.norm();
+                double dist = (end_point_i - end_point_j).norm();
+                // first test; distance test
+                if (dist > dist_threshold) {
+                    continue;
+                }
+
+                // second test; same side test
+                Eigen::Vector3d tangent_i = end_tangents[i];
+                Eigen::Vector3d tangent_j = end_tangents[j];
+
+                int i_conj = (i % 2 == 0) ? i + 1 : i - 1;
+                int j_conj = (j % 2 == 0) ? j + 1 : j - 1;
+
+                Eigen::Vector3d x_i = corrected_end_points[i];
+                Eigen::Vector3d x_j = corrected_end_points[j];
+
+                Eigen::Vector3d x_i_conj = corrected_end_points[i_conj];
+                Eigen::Vector3d x_j_conj = corrected_end_points[j_conj];
+
+                Eigen::Vector3d end_to_end_vec = x_i - x_j;
+                end_to_end_vec /= end_to_end_vec.norm();
+
+                Eigen::Vector3d inward_i = x_i - x_i_conj;
+                inward_i /= inward_i.norm();
+                Eigen::Vector3d inward_j = x_j - x_j_conj;
+                inward_j /= inward_j.norm();
+
+                // if the pair of end points (from different filaments) are on "the same side" of the filament, skip
+                if (inward_i.dot(dist_vec) < same_sideness_threshold) {
+                    continue;
+                }
+
+                // double align = (dist_vec.cross(tangent_i).norm() + dist_vec.cross(tangent_j).norm()) / 2;
+                double align = (end_to_end_vec.cross(tangent_i).norm() + end_to_end_vec.cross(tangent_j).norm()) / 2;
+
+                local_end_ab.push_back(std::make_pair(i, j));
+                local_end_scores.push_back(std::make_pair(dist, align));
             }
-
-            Eigen::Vector3d end_point_i = end_points[i];
-            Eigen::Vector3d end_point_j = end_points[j];
-            Eigen::Vector3d dist_vec = end_point_i - end_point_j;
-            dist_vec /= dist_vec.norm();
-            double dist = (end_point_i - end_point_j).norm();
-            // first test; distance test
-            if (dist > dist_threshold) {
-                continue;
-            }
-            
-            
-            // second test; same side test
-            Eigen::Vector3d tangent_i = end_tangents[i];
-            Eigen::Vector3d tangent_j = end_tangents[j];
-
-            int i_conj = (i % 2 == 0) ? i + 1 : i - 1;
-            int j_conj = (j % 2 == 0) ? j + 1 : j - 1;
-
-            Eigen::Vector3d x_i = corrected_end_points[i];
-            Eigen::Vector3d x_j = corrected_end_points[j];
-
-            Eigen::Vector3d x_i_conj = corrected_end_points[i_conj];
-            Eigen::Vector3d x_j_conj = corrected_end_points[j_conj];
-
-            Eigen::Vector3d end_to_end_vec = x_i - x_j;
-            end_to_end_vec /= end_to_end_vec.norm();
-
-            Eigen::Vector3d inward_i = x_i - x_i_conj;
-            inward_i /= inward_i.norm();
-            Eigen::Vector3d inward_j = x_j - x_j_conj;
-            inward_j /= inward_j.norm();
-
-            // if the pair of end points (from different filaments) are on "the same side" of the filament, skip
-            if (inward_i.dot(tangent_i) < same_sideness_threshold || inward_j.dot(tangent_j) < same_sideness_threshold) {
-                continue;
-            }
-
-            // double align = (dist_vec.cross(tangent_i).norm() + dist_vec.cross(tangent_j).norm()) / 2;
-            double align = (end_to_end_vec.cross(tangent_i).norm() + end_to_end_vec.cross(tangent_j).norm()) / 2;
-
-            end_ab_.push_back(std::make_pair(i, j));
-            end_scores_.push_back(std::make_pair(dist, align));
-                
         }
-    }
+
+        // Lock the mutex before modifying the shared data structures
+        std::lock_guard<std::mutex> lock(mutex);
+        end_ab_.insert(end_ab_.end(), local_end_ab.begin(), local_end_ab.end());
+        end_scores_.insert(end_scores_.end(), local_end_scores.begin(), local_end_scores.end());
+    });
+
+    // serial (out ot date)
+
+    // int num_end_points = end_points.size();
+    // for (int i = 0; i < num_end_points; i++)
+    // {
+    //     for (int j = i+1; j < num_end_points; j++)
+    //     {
+    //         // zeroth test
+    //         // if i and j are from the same filament, skip
+    //         if (i % 2 == 0 && j == i + 1)
+    //         {
+    //             end_ab_.push_back(std::make_pair(i, j));
+    //             end_scores_.push_back(std::make_pair(-1.0, -1.0));
+    //             continue;
+    //         }
+
+    //         Eigen::Vector3d end_point_i = end_points[i];
+    //         Eigen::Vector3d end_point_j = end_points[j];
+    //         Eigen::Vector3d dist_vec = end_point_i - end_point_j;
+    //         dist_vec /= dist_vec.norm();
+    //         double dist = (end_point_i - end_point_j).norm();
+    //         // first test; distance test
+    //         if (dist > dist_threshold) {
+    //             continue;
+    //         }
+            
+            
+    //         // second test; same side test
+    //         Eigen::Vector3d tangent_i = end_tangents[i];
+    //         Eigen::Vector3d tangent_j = end_tangents[j];
+
+    //         int i_conj = (i % 2 == 0) ? i + 1 : i - 1;
+    //         int j_conj = (j % 2 == 0) ? j + 1 : j - 1;
+
+    //         Eigen::Vector3d x_i = corrected_end_points[i];
+    //         Eigen::Vector3d x_j = corrected_end_points[j];
+
+    //         Eigen::Vector3d x_i_conj = corrected_end_points[i_conj];
+    //         Eigen::Vector3d x_j_conj = corrected_end_points[j_conj];
+
+    //         Eigen::Vector3d end_to_end_vec = x_i - x_j;
+    //         end_to_end_vec /= end_to_end_vec.norm();
+
+    //         Eigen::Vector3d inward_i = x_i - x_i_conj;
+    //         inward_i /= inward_i.norm();
+    //         Eigen::Vector3d inward_j = x_j - x_j_conj;
+    //         inward_j /= inward_j.norm();
+
+    //         // if the pair of end points (from different filaments) are on "the same side" of the filament, skip
+    //         if (inward_i.dot(tangent_i) < same_sideness_threshold || inward_j.dot(tangent_j) < same_sideness_threshold) {
+    //             continue;
+    //         }
+
+    //         // double align = (dist_vec.cross(tangent_i).norm() + dist_vec.cross(tangent_j).norm()) / 2;
+    //         double align = (end_to_end_vec.cross(tangent_i).norm() + end_to_end_vec.cross(tangent_j).norm()) / 2;
+
+    //         end_ab_.push_back(std::make_pair(i, j));
+    //         end_scores_.push_back(std::make_pair(dist, align));
+                
+    //     }
+    // }
+
+
 }
 
 
