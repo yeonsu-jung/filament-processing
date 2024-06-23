@@ -620,10 +620,11 @@ void FilamentProcessing::calculate_end_to_end_scores(double dist_threshold, doub
                 Eigen::Vector3d end_to_end_vec = x_i - x_j;
                 end_to_end_vec /= end_to_end_vec.norm();
 
-                Eigen::Vector3d inward_i = x_i - x_i_conj;
+                // Eigen::Vector3d inward_i = x_i - x_i_conj;
+                Eigen::Vector3d inward_i = x_i_conj - x_i;
                 inward_i /= inward_i.norm();
-                Eigen::Vector3d inward_j = x_j - x_j_conj;
-                inward_j /= inward_j.norm();
+                // Eigen::Vector3d inward_j = x_j - x_j_conj;
+                // inward_j /= inward_j.norm();
 
                 // if the pair of end points (from different filaments) are on "the same side" of the filament, skip
                 if (inward_i.dot(dist_vec) < same_sideness_threshold) {
