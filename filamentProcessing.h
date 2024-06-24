@@ -3,8 +3,9 @@
 
 #include <vector>
 #include <Eigen/Dense>
-
 #include <tbb/tbb.h>
+#include "prune_edges.h"
+
 
 class FilamentProcessing {
 public:
@@ -39,6 +40,10 @@ public:
 
     // const std::vector<std::pair<int, int>>& get_end_ab() const { return end_ab_; }
     // const std::vector<std::pair<double, double>>& get_end_scores() const { return end_scores_; }
+
+    std::vector<Edge> prune_edges(double distance_threshold, double align_threshold);
+
+    // std::vector<Edge> FilamentProcessing::prune_edges()
 
 private:
     int num_filaments;
@@ -83,7 +88,7 @@ private:
     std::vector<std::pair<double, double>> end_scores_;
 
 
-
+    
 
     // std::vector<Eigen::VectorXd> svd_cylinders;
     // std::vector<Eigen::Vector3d> orientations;
