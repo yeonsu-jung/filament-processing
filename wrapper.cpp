@@ -1,5 +1,6 @@
 #define PYBIND11_DETAILED_ERROR_MESSAGES
 #include <pybind11/pybind11.h>
+#include <pybind11/operators.h>
 #include <pybind11/stl.h>
 #include <iostream>
 #include "filamentProcessing.h"
@@ -19,6 +20,20 @@ namespace py = pybind11;
 
 PYBIND11_MODULE(filamentprocessing, m) {
     // std::cout << "Filament Processing module initialized" << std::endl;
+    py::class_<Edge>(m, "Edge")
+        .def(py::init<>())
+        .def_readwrite("u", &Edge::u)
+        .def_readwrite("v", &Edge::v)
+        .def_readwrite("weight", &Edge::weight)
+        .def(py::self > py::self)
+        .def("__repr__",
+            [](const Edge &e) {
+                return "<Edge(u=" + std::to_string(e.u) +
+                       ", v=" + std::to_string(e.v) +
+                       ", weight=" + std::to_string(e.weight) + ")>";
+            }
+        );
+
     py::class_<FilamentProcessing>(m, "FilamentProcessing")    
         .def(py::init<const std::vector<Eigen::MatrixXd>&, double, double, double>())
         .def("update_filaments", &FilamentProcessing::update_filaments)
@@ -38,5 +53,6 @@ PYBIND11_MODULE(filamentprocessing, m) {
         .def("get_corrected_end_points", &FilamentProcessing::get_corrected_end_points)
         .def("calculate_end_to_end_scores", &FilamentProcessing::calculate_end_to_end_scores)
         .def("get_end_ab", &FilamentProcessing::get_end_ab)
-        .def("get_end_scores", &FilamentProcessing::get_end_scores);
+        .def("get_end_scores", &FilamentProcessing::get_end_scores)
+        .def("prune_edges", &FilamentProcessing::prune_edges);
 }
