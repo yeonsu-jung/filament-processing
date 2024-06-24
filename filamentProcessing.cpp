@@ -2,6 +2,93 @@
 #include <iostream>
 #include <Eigen/Dense>
 #include <numeric> // Add this line for std::iota
+#include <chrono>
+
+
+std::vector<Edge> _prune_edges(const std::vector<int>& nodes, const std::vector<std::pair<int, int>>& ij, const std::vector<double>& weight) {
+    ska::flat_hash_map<int, int> node_degrees;
+    std::vector<Edge> pruned_edges;
+    std::vector<Edge> mandatory_edges;
+    ska::flat_hash_set<std::pair<int, int>, boost::hash<std::pair<int, int>>> added_edges;
+
+    std::vector<int> sorted_nodes = nodes;
+    std::sort(sorted_nodes.begin(), sorted_nodes.end());
+
+    // Initialize node degrees
+    for (const auto& node : nodes) {
+        node_degrees[node] = 0;
+    }
+
+    // Enforce the mandatory connections for even i
+    for (int i = 0; i <= sorted_nodes.back(); i += 2) {
+        if (std::binary_search(sorted_nodes.begin(), sorted_nodes.end(), i) &&
+            std::binary_search(sorted_nodes.begin(), sorted_nodes.end(), i + 1)) {
+            mandatory_edges.push_back({i, i + 1, -1.0});
+            node_degrees[i]++;
+            node_degrees[i + 1]++;
+            added_edges.insert({i, i + 1});
+        }
+    }
+
+    // Priority queue for edges sorted by weight
+    std::priority_queue<Edge, std::vector<Edge>, std::greater<Edge>> edge_queue;
+    for (size_t k = 0; k < ij.size(); ++k) {
+        auto [u, v] = ij[k];
+        if (added_edges.find({u, v}) == added_edges.end() && added_edges.find({v, u}) == added_edges.end()) {
+            edge_queue.push({u, v, weight[k]});
+        }
+    }
+
+    // Union-Find data structure for tracking connected components
+    ska::flat_hash_map<int, int> parent;
+    ska::flat_hash_map<int, int> rank;
+    for (const auto& node : nodes) {
+        parent[node] = node;
+        rank[node] = 0;
+    }
+
+    std::function<int(int)> find = [&parent, &find](int node) -> int {
+        if (parent[node] != node) {
+            parent[node] = find(parent[node]);
+        }
+        return parent[node];
+    };
+
+    auto union_nodes = [&parent, &rank, &find](int node1, int node2) {
+        int root1 = find(node1);
+        int root2 = find(node2);
+        if (root1 != root2) {
+            if (rank[root1] > rank[root2]) {
+                parent[root2] = root1;
+            } else if (rank[root1] < rank[root2]) {
+                parent[root1] = root2;
+            } else {
+                parent[root2] = root1;
+                rank[root1]++;
+            }
+        }
+    };
+
+    // Add mandatory edges to pruned graph
+    for (const auto& edge : mandatory_edges) {
+        pruned_edges.push_back(edge);
+        union_nodes(edge.u, edge.v);
+    }
+
+    // Add remaining edges while respecting degree constraints and maintaining connectivity
+    while (!edge_queue.empty()) {
+        Edge edge = edge_queue.top();
+        edge_queue.pop();
+        if (node_degrees[edge.u] < 2 && node_degrees[edge.v] < 2 && find(edge.u) != find(edge.v)) {
+            pruned_edges.push_back(edge);
+            node_degrees[edge.u]++;
+            node_degrees[edge.v]++;
+            union_nodes(edge.u, edge.v);
+        }
+    }
+
+    return pruned_edges;
+}
 
 
 // FilamentProcessing(const std::vector<Eigen::MatrixXd>& filaments);
@@ -470,7 +557,7 @@ Eigen::MatrixXd FilamentProcessing::circlefit_rod(const Eigen::MatrixXd& rr, dou
     }
 
     Eigen::VectorXd x_projected = (rr_sorted * v1).array() - xm;
-    Eigen::VectorXd y_projected = (rr_sorted * v2).array() - ym;    
+    Eigen::VectorXd y_projected = (rr_sorted * v2).array() - ym;
     Eigen::VectorXd phi_list(y_projected.size());
 
     for (int i = 0; i < phi_list.size(); ++i) {
@@ -714,4 +801,46 @@ void FilamentProcessing::calculate_end_to_end_scores(double dist_threshold, doub
 void FilamentProcessing::update_filaments(const std::vector<Eigen::MatrixXd>& filaments)
 {
     this->filaments = filaments;
+}
+
+
+
+std::vector<Edge> FilamentProcessing::prune_edges(double distance_threshold, double align_threshold)
+{
+    // prune_edges(const std::vector<int>& nodes, const std::vector<std::pair<int, int>>& ij, const std::vector<double>& weight)
+
+    // nodes: up to num_filaments*2
+    // edges: end_ab_
+    // weights: end_scores_ (secon column: align score)
+
+    std::vector<int> nodes(num_filaments*2);
+    std::iota(nodes.begin(), nodes.end(), 0);
+
+    // mask = (dist_score < dist_threshold) & (align_score < align_threshold)
+    std::vector<std::pair<int, int>> masked_ij;
+    std::vector<double> masked_weight;
+
+    int num_pairs = end_ab_.size();
+    for (int i = 0; i < num_pairs; i++)
+    {
+        double dist_score = end_scores_[i].first;
+        double align_score = end_scores_[i].second;
+
+        if (dist_score < distance_threshold && align_score < align_threshold)
+        {
+            masked_ij.push_back(end_ab_[i]);
+            masked_weight.push_back(dist_score);
+        }
+    }
+    
+    // std::vector<Edge> pruned_edges;
+    std::cout << "Number of edges: " << masked_ij.size() << std::endl;
+
+    auto start_time = std::chrono::high_resolution_clock::now();
+    std::vector<Edge> pruned_edges = _prune_edges(nodes, masked_ij, masked_weight);
+    auto end_time = std::chrono::high_resolution_clock::now();
+    std::chrono::duration<double> elapsed_time = end_time - start_time;
+    std::cout << "Elapsed time: " << elapsed_time.count() << " seconds" << std::endl;
+    
+    return pruned_edges;
 }
