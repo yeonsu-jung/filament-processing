@@ -7,3 +7,7 @@ fastDistMat
 *.sh
 *.json
 *.so
+
+boost/CMakeFiles/*
+boost/cmake*
+boost/Makefile
