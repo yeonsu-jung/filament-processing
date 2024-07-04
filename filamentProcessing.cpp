@@ -272,7 +272,7 @@ void FilamentProcessing::broadLumelskyMinDist(int &i, int &j, double &dist, doub
     }
 
     // dist = (e1 * t - e2 * u - e12).norm();
-
+    // Eigen::Vector3d e12 = x2s - x1s;
     Eigen::Vector3d vec = e1 * t - e2 * u - e12;
     Eigen::Vector3d popt1 = x1s + t * e1;
     Eigen::Vector3d popt2 = x2s + u * e2;
@@ -282,6 +282,7 @@ void FilamentProcessing::broadLumelskyMinDist(int &i, int &j, double &dist, doub
     double u_opp = 1 - u;
     fixBound(u_opp);
 
+    
     Eigen::Vector3d popt1_opp = x1s + t_opp * e1;
     Eigen::Vector3d popt2_opp = x2s + u_opp * e2;
 
@@ -296,7 +297,7 @@ void FilamentProcessing::broadLumelskyMinDist(int &i, int &j, double &dist, doub
     
 }
 
-void FilamentProcessing::lumelskyMindDist(int &i, int &j, int &k, int &l, double &dist, double& align_score)
+void FilamentProcessing::lumelskyMindDist(int &i, int &j, int &k, int &l, double &dist, double& align_score, Eigen::Matrix<double,6,1>& closest_points)
 {
     Eigen::Vector3d x1s = filaments[i].row(k).head(3);
     Eigen::Vector3d x1e = filaments[i].row(k+1).head(3);
@@ -350,6 +351,8 @@ void FilamentProcessing::lumelskyMindDist(int &i, int &j, int &k, int &l, double
     Eigen::Vector3d popt1 = x1s + t * e1;
     Eigen::Vector3d popt2 = x2s + u * e2;
 
+    closest_points = Eigen::Matrix<double,6,1>(popt1(0), popt1(1), popt1(2), popt2(0), popt2(1), popt2(2));
+
     double t_opp = 1- t;
     fixBound(t_opp);
     double u_opp = 1 - u;
@@ -396,6 +399,9 @@ void FilamentProcessing::calculate_filament_distance_matrix(double dist_threshol
     double aling_score_to_store = 1e10;
     double fitting_score = 1e10;
 
+    Eigen::Matrix<double,6,1> closest_points;
+    Eigen::Matrix<double,6,1> closest_points_to_store;
+
     for (auto& ij: svd_ij_)
     {
         int i = ij.first;
@@ -407,7 +413,7 @@ void FilamentProcessing::calculate_filament_distance_matrix(double dist_threshol
         {
             for (int l = 0; l < num_edges_j; l++)
             {
-                lumelskyMindDist(i, j, k, l, dist, align_score);
+                lumelskyMindDist(i, j, k, l, dist, align_score, closest_points);
                 if (dist < min_dist)
                 {
                     if (dist < dist_threshold && align_score < align_threshold)
@@ -424,7 +430,7 @@ void FilamentProcessing::calculate_filament_distance_matrix(double dist_threshol
                         Eigen::MatrixXd fitted = circlefit_rod(joined, 0.00001, 100000); // TO DO: 
                         fitting_score = (joined-fitted).rowwise().norm().mean();
 
-                        
+                        closest_points_to_store = closest_points;
                     }
                     
                 }
@@ -435,7 +441,8 @@ void FilamentProcessing::calculate_filament_distance_matrix(double dist_threshol
         {
             Eigen::Vector3d scrs(min_dist, aling_score_to_store, fitting_score);
             ij_.push_back(std::make_pair(i_min, j_min));
-            scores_.push_back(scrs);            
+            scores_.push_back(scrs);
+            closest_points_.push_back(closest_points_to_store);
         }
 
         min_dist = 1e10;

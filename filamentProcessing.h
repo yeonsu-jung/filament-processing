@@ -23,6 +23,7 @@ public:
     const std::vector<std::pair<int, int>>& get_svd_ij() const { return svd_ij_; }
     const std::vector<Eigen::Vector3d>& get_svd_scores() const { return svd_scores_; }    
     const std::vector<double>& get_fitting_scores() const { return fitting_scores_; }
+    const std::vector<Eigen::Matrix<double,6,1>>& get_closest_points() const { return closest_points_; }
 
     void calculate_filament_distance_matrix(double dist_threshold, double align_threshold);
     void calculate_filament_fitting_matrix();
@@ -62,7 +63,7 @@ private:
     std::vector<std::vector<int> > svd_cylinder_contact_points;
     bool fixBound(double &x);
     void broadLumelskyMinDist(int &i, int &j, double &dist, double &align_score);
-    void lumelskyMindDist(int &i, int &j, int &k, int &l, double &dist, double& align_score);
+    void lumelskyMindDist(int &i, int &j, int &k, int &l, double &dist, double& align_score, Eigen::Matrix<double,6,1>& closest_points);
 
     std::vector<std::pair<int, int>> ij_;
     std::vector<Eigen::Vector3d> scores_;
@@ -70,6 +71,8 @@ private:
     std::vector<std::pair<int, int>> svd_ij_;
     std::vector<Eigen::Vector3d> svd_scores_;
     std::vector<double> fitting_scores_;
+
+    std::vector<Eigen::Matrix<double,6,1>> closest_points_;
 
 
     Eigen::Vector3d CircleFitByTaubin(const Eigen::MatrixXd& XY, const Eigen::Vector2d& centroid);
