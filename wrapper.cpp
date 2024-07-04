@@ -42,6 +42,7 @@ PYBIND11_MODULE(filamentprocessing, m) {
         .def("calculate_filament_distance_matrix", &FilamentProcessing::calculate_filament_distance_matrix)
         .def("get_ij", &FilamentProcessing::get_ij)
         .def("get_scores", &FilamentProcessing::get_scores)
+        .def("get_closest_points", &FilamentProcessing::get_closest_points)
         .def("get_svd_ij", &FilamentProcessing::get_svd_ij)
         .def("get_svd_scores", &FilamentProcessing::get_svd_scores)
         .def("circlefit_rod", &FilamentProcessing::circlefit_rod)
