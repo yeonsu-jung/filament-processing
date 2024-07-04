@@ -12,3 +12,5 @@ boost/CMakeFiles/*
 boost/cmake*
 boost/Makefile
 boost/testBoost
+
+histograms/*
