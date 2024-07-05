@@ -1,6 +1,12 @@
+
+
 .DS_Store
 build/*
 *.txt
+
+# allow for the following files
+!CMakeLists.txt
+
 adjij
 adjij_cmd
 fastDistMat
@@ -12,6 +18,9 @@ boost/CMakeFiles/*
 boost/cmake*
 boost/Makefile
 boost/testBoost
+boost/CMakeLists.txt
 
 histograms/*
 *.pkl
+
+
